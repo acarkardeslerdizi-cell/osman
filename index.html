@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>M11</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="M11 Osman">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#8ed3f2">
+<meta name="robots" content="noindex">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#8ed3f2;color:#12232e;font:18px/1.5 Barlow,"Segoe UI",system-ui,sans-serif;display:grid;place-items:center;padding:20px}
+form{background:#fff;border-radius:16px;overflow:hidden;width:min(420px,100%);box-shadow:0 12px 0 #12232e2e}
+h1{margin:0;background:#ffd21f;padding:16px 24px;font-size:26px;line-height:1.15}
+div{padding:20px 24px 26px;display:grid;gap:14px}
+p,label{margin:0}
+label{font-weight:600}
+input,button{font:inherit;width:100%;min-height:52px;border-radius:8px}
+input{border:2px solid #9fb0b9;padding:0 14px;color:inherit;background:#fff}
+button{border:0;background:#12232e;color:#fff;font-weight:700;cursor:pointer}
+button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #0b6fa4;outline-offset:2px}
+#msg{min-height:27px;color:#b01f24;font-weight:600}
+</style>
+</head>
+<body>
+<form id="f" hidden><h1>Bu uçuş özel</h1><div>
+<label for="p">Biniş şifren</label>
+<input id="p" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
+<button id="b">Kapıyı aç</button>
+<p id="msg" role="status"></p>
+</div></form>
+<script>
+{
+const SALT='iMs4g/wEtvPZEbRL97SnuA==',ITER=600000,KEY='m11anahtar',$=i=>document.getElementById(i);
+const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),b64=a=>btoa(String.fromCharCode(...a));
+// büyük harf, boşluk, tire ve ı/i farkı önemsenmez
+const clean=s=>s.toLowerCase().replace(/ı/g,'i').normalize('NFD').replace(/[^a-z]/g,'');
+// icerik.bin: 16 bayt IV + 32 bayt HMAC + AES-256-CBC
+const file=()=>fetch('icerik.bin').then(r=>{if(!r.ok)throw new Error('net');return r.arrayBuffer()});
+async function derive(pw){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
+ return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:un(SALT),iterations:ITER},k,512))}
+async function open(raw,buf){const iv=buf.slice(0,16),mac=buf.slice(16,48),body=buf.slice(48),all=new Uint8Array(16+body.byteLength);
+ all.set(new Uint8Array(iv));all.set(new Uint8Array(body),16);
+ const h=await crypto.subtle.importKey('raw',raw.slice(32),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+ if(!await crypto.subtle.verify('HMAC',h,mac,all))return null;
+ const a=await crypto.subtle.importKey('raw',raw.slice(0,32),'AES-CBC',false,['decrypt']);
+ return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-CBC',iv},a,body))}
+const show=html=>{document.open();document.write(html);document.close()};
+const ask=m=>{$('f').hidden=false;$('msg').textContent=m||'';$('b').disabled=false;$('b').textContent='Kapıyı aç'};
+$('f').onsubmit=async ev=>{ev.preventDefault();$('b').disabled=true;$('b').textContent='Açılıyor…';$('msg').textContent='';
+ try{const buf=await file(),raw=await derive(clean($('p').value)),html=await open(raw,buf);
+  if(!html)return ask('Şifre yanlış. Harfleri kontrol edip tekrar dene.');
+  try{localStorage.setItem(KEY,b64(raw))}catch{}
+  show(html)}catch{ask('Açılamadı. İnternetini kontrol edip tekrar dene.')}};
+(async()=>{let s;try{s=localStorage.getItem(KEY)}catch{}
+ if(!s)return ask();
+ try{const html=await open(un(s),await file());html?show(html):ask('Şifre değişmiş. Yenisini yaz.')}catch{ask('Açılamadı. İnternetini kontrol edip tekrar dene.')}})();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+}
+</script>
+</body>
+</html>
